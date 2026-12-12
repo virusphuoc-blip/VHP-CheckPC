@@ -1,0 +1,6 @@
+PyQt6>=6.6
+psutil>=5.9
+pywin32>=306
+WMI>=1.5
+pillow>=10.0
+pyinstaller>=6.0
