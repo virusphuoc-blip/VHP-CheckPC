@@ -21,6 +21,10 @@ def _setup_multiprocessing() -> None:
 def _run_selftest() -> int:
     """Kiểm tra E2E không cần màn hình: mở app, quét, chấm điểm, xuất báo cáo."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:  # console Windows có thể là cp1252, không in được tiếng Việt
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    except Exception:
+        pass
     import time
 
     from PyQt6.QtWidgets import QApplication
@@ -90,7 +94,10 @@ def _run_selftest() -> int:
             f.write(out + "\n")
     except Exception:
         pass
-    print(out)
+    try:  # --windowed: có thể không có stdout
+        print(out)
+    except Exception:
+        pass
     return 0 if ok else 1
 
 
