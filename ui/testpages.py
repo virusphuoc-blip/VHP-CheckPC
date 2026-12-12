@@ -263,6 +263,8 @@ class KeyboardTestPage(QWidget):
         lay.setContentsMargins(18, 14, 18, 14)
         lay.addWidget(SectionTitle("Test bàn phím"))
         lay.addWidget(Hint("Bấm lần lượt từng phím trên bàn phím laptop/PC của bạn. Phím ảo sẽ sáng xanh. Đếm phím còn tối = phím bị liệt. Bấm vào trang này trước để lấy focus. Lưu ý: phím Fn và phím Windows có thể không nhận được do hệ điều hành/bàn phím chặn."))
+        # Quy tắc tô xanh phím đã bấm - PHẢI áp vào trang thì property tested mới có hiệu lực
+        self.setStyleSheet(self.TESTED_QSS)
         self._keys: dict[str, QPushButton] = {}
         self._pressed: set[str] = set()
         for row_names in KEY_ROWS:
@@ -308,6 +310,15 @@ class KeyboardTestPage(QWidget):
         self._status.setText(f"Đã bấm đúng {done}/{total} phím. Còn {total - done} phím chưa sáng.")
         if done >= total:
             self._status.setText(f"Đã bấm đủ {total}/{total} phím. Bàn phím hoạt động tốt!")
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        # Mở tab là nhận focus luôn, tránh phím bấm bị thanh tab / widget khác nuốt mất
+        super().showEvent(e)
+        QTimer.singleShot(0, self.setFocus)
+
+    def mousePressEvent(self, e: QMouseEvent) -> None:  # noqa: N802
+        self.setFocus()
+        super().mousePressEvent(e)
 
     def event(self, e) -> bool:  # noqa: N802
         # Tab bị Qt dùng để chuyển focus trước khi tới keyPressEvent -> phải chặn ở đây
