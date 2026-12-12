@@ -229,7 +229,10 @@ class MainWindow(QMainWindow):
             ]),
             ("Windows", [
                 ("Hệ điều hành", win.get("ten")), ("Build", win.get("build")), ("Kiến trúc", win.get("arch")),
-                ("Bản quyền", win.get("kich_hoat")), ("Ngày cài", win.get("ngay_cai")), ("Uptime", win.get("uptime")),
+                ("Bản quyền", win.get("kich_hoat")), ("Kênh bản quyền", win.get("kenh_ban_quyen")),
+                ("Key (5 số cuối)", win.get("key_cuoi") or "Không đọc được"), ("Hạn kích hoạt", win.get("het_han_ban_quyen")),
+                ("Đánh giá bản quyền", win.get("ket_luan_ban_quyen") or "Không đọc được"),
+                ("Ngày cài", win.get("ngay_cai")), ("Uptime", win.get("uptime")),
             ]),
             ("CPU", [
                 ("Tên", cpu.get("ten")), ("Nhân / Luồng", f"{cpu.get('nhan')} / {cpu.get('luong')}"),

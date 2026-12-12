@@ -148,6 +148,13 @@ def get_windows_info() -> dict:
         "kich_hoat": UNKNOWN,
         "ngay_cai": UNKNOWN,
         "uptime": UNKNOWN,
+        "kenh_ban_quyen": UNKNOWN,
+        "key_cuoi": "",
+        "het_han_ban_quyen": UNKNOWN,
+        "kms_server": "",
+        "nghi_van_ban_quyen": [],
+        "ket_luan_ban_quyen": "",
+        "muc_ban_quyen": "khong_ro",
     }
     try:
         c = _wmi()
@@ -171,20 +178,23 @@ def get_windows_info() -> dict:
                 info["uptime"] = f"{h} giờ {m} phút"
             except Exception:
                 info["uptime"] = UNKNOWN
-        # kích hoạt bản quyền
-        try:
-            lic = c.SoftwareLicensingService()[0]
-            info["kich_hoat"] = "Đã kích hoạt" if str(getattr(lic, "Licensed", "0")) in ("1", "True") else "Chưa kích hoạt / Không rõ"
-        except Exception:
-            out = _run("(Get-CimInstance SoftwareLicensingProduct -Filter \"PartialProductKey IS NOT NULL AND ApplicationId='55c92734-d682-4d71-983e-d6ec3f16059f'\" | Select-Object -First 1 -ExpandProperty LicenseStatus)", timeout=25)
-            if out.strip() in ("1",):
-                info["kich_hoat"] = "Đã kích hoạt"
-            elif out.strip():
-                info["kich_hoat"] = f"Trạng thái license: {out.strip()} (1 = đã kích hoạt)"
-            else:
-                info["kich_hoat"] = f"{UNKNOWN} (không đọc được trạng thái bản quyền)"
     except Exception as e:
         info["uptime"] = info["uptime"] if info["uptime"] != UNKNOWN else f"{UNKNOWN} ({type(e).__name__})"
+    # Bản quyền: slmgr /dli chạy được không cần admin và chính xác hơn WMI
+    try:
+        from .license import get_license_info
+
+        lic = get_license_info()
+        info["kich_hoat"] = lic.get("trang_thai", UNKNOWN)
+        info["kenh_ban_quyen"] = lic.get("kenh", UNKNOWN)
+        info["key_cuoi"] = lic.get("key_cuoi", "")
+        info["het_han_ban_quyen"] = lic.get("het_han", UNKNOWN)
+        info["kms_server"] = lic.get("kms_server", "")
+        info["nghi_van_ban_quyen"] = lic.get("nghi_van", [])
+        info["ket_luan_ban_quyen"] = lic.get("ket_luan", "")
+        info["muc_ban_quyen"] = lic.get("muc", "khong_ro")
+    except Exception as e:
+        info["kich_hoat"] = f"{UNKNOWN} (lỗi đọc bản quyền: {type(e).__name__})"
     return info
 
 

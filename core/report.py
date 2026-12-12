@@ -198,7 +198,7 @@ def build_html(overview: dict, health: dict, smart: list[dict], crash: dict,
 <h3>Máy &amp; bo mạch</h3>
 {_kv_table([("Tên máy", may.get("ten_may")), ("Hãng / Model", f"{may.get('hang')} {may.get('model')}"), ("Loại máy", may.get("loai_may")), ("Serial", may.get("serial")), ("Mainboard", f"{may.get('hang_mainboard','')} {may.get('model_mainboard','')}"), ("Chipset", may.get("chipset")), ("BIOS", f"{may.get('bios_version')} — {may.get('bios_date')}")])}
 <h3>Windows</h3>
-{_kv_table([("Hệ điều hành", win.get("ten")), ("Phiên bản", win.get("version")), ("Build", win.get("build")), ("Kiến trúc", win.get("arch")), ("Bản quyền", win.get("kich_hoat")), ("Ngày cài", win.get("ngay_cai")), ("Uptime", win.get("uptime"))])}
+{_kv_table([("Hệ điều hành", win.get("ten")), ("Phiên bản", win.get("version")), ("Build", win.get("build")), ("Kiến trúc", win.get("arch")), ("Bản quyền", win.get("kich_hoat")), ("Kênh bản quyền", win.get("kenh_ban_quyen")), ("Key (5 số cuối)", win.get("key_cuoi") or "Không đọc được"), ("Hạn kích hoạt", win.get("het_han_ban_quyen")), ("Đánh giá bản quyền", win.get("ket_luan_ban_quyen") or "Không đọc được"), ("Ngày cài", win.get("ngay_cai")), ("Uptime", win.get("uptime"))])}
 <h3>CPU</h3>
 {_kv_table([("Tên", cpu.get("ten")), ("Nhân / Luồng", f"{cpu.get('nhan')} nhân / {cpu.get('luong')} luồng"), ("Xung cơ bản", cpu.get("xung_co_ban")), ("Xung tối đa", cpu.get("xung_toi_da")), ("Sử dụng hiện tại", cpu.get("su_dung")), ("Nhiệt độ", cpu.get("nhiet_do"))])}
 <h3>RAM</h3>
@@ -303,6 +303,8 @@ def build_txt(overview: dict, health: dict, smart: list[dict], crash: dict,
     L.append("")
     L.append("--- CẤU HÌNH ---")
     L.append(f"Windows : {win.get('ten')} build {win.get('build')} ({win.get('arch')}), {win.get('kich_hoat')}, cài {win.get('ngay_cai')}, uptime {win.get('uptime')}")
+    L.append(f"Bản quyền: kênh {win.get('kenh_ban_quyen')} | key ...{win.get('key_cuoi') or '?'} | {win.get('het_han_ban_quyen')}")
+    L.append(f"          {win.get('ket_luan_ban_quyen') or ''}")
     L.append(f"CPU     : {cpu.get('ten')} — {cpu.get('nhan')} nhân / {cpu.get('luong')} luồng, max {cpu.get('xung_toi_da')}, nhiệt độ {cpu.get('nhiet_do')}")
     L.append(f"RAM     : {ram.get('tong')} — {ram.get('khe_trong')}, {ram.get('kenh')}")
     for s in ram.get("khe", []):

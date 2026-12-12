@@ -78,9 +78,16 @@ def check_cpu_temp(cpu: dict) -> dict:
 def check_windows(win: dict) -> dict:
     issues = []
     score = 100
-    kich = str(win.get("kich_hoat", ""))
-    if "Chưa kích hoạt" in kich or "Không rõ" in kich:
-        issues.append("Windows chưa kích hoạt bản quyền (hoặc không rõ)")
+    muc_bq = win.get("muc_ban_quyen", "khong_ro")
+    ket_luan_bq = win.get("ket_luan_ban_quyen", "")
+    if muc_bq == "xau":
+        issues.append(ket_luan_bq or "Nghi vấn bản quyền Windows không hợp lệ")
+        score -= 35
+    elif muc_bq == "canh_bao":
+        issues.append(ket_luan_bq or "Bản quyền Windows chưa rõ ràng")
+        score -= 20
+    elif "Chưa kích hoạt" in str(win.get("kich_hoat", "")):
+        issues.append("Windows chưa kích hoạt bản quyền")
         score -= 25
     build = str(win.get("build", ""))
     ten = str(win.get("ten", ""))
@@ -95,8 +102,9 @@ def check_windows(win: dict) -> dict:
         pass
     if score >= 80:
         return {"id": "windows", "ten": "Windows", "muc_do": "tot", "diem": score,
-                "giai_thich": f"{ten} - đã kích hoạt, còn hỗ trợ."}
-    return {"id": "windows", "ten": "Windows", "muc_do": "canh_bao", "diem": max(score, 20),
+                "giai_thich": f"{ten} - {ket_luan_bq or 'đã kích hoạt, còn hỗ trợ'}."}
+    muc = "xau" if muc_bq == "xau" else "canh_bao"
+    return {"id": "windows", "ten": "Windows", "muc_do": muc, "diem": max(score, 20),
             "giai_thich": "; ".join(issues) + ". Trừ giá khi mua."}
 
 
