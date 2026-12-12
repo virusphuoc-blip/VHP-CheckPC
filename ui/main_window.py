@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QStackedWidget,
@@ -52,6 +53,10 @@ TEST_NAMES = {
     "ports": "Cổng hình ảnh / mạng",
 }
 
+# các phần chạy song song khi quét (hiện tiến trình ở trang Sức khỏe)
+SCAN_PART_NAMES = {"overview": "thông tin máy", "smart": "SMART ổ cứng", "events": "lịch sử lỗi"}
+SCAN_WATCHDOG_MS = 120_000
+
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
@@ -71,6 +76,9 @@ class MainWindow(QMainWindow):
         self._seq: list[str] = []
         self._seq_idx = -1
         self._seq_mode = ""
+        self._scan_parts: dict[str, str] = {}
+        self._scan_notes: dict[str, str] = {}
+        self._scan_watchdog: QTimer | None = None
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -187,30 +195,79 @@ class MainWindow(QMainWindow):
 
     def scan(self) -> None:
         self._scan_status.setText("Đang quét thông tin máy... (thường dưới 10 giây)")
+        self._scan_parts = {k: "running" for k in SCAN_PART_NAMES}
+        self._scan_notes = {}
+        self._health_note.hide()
+        self._health_progress.show()
+        self._health_progress_detail.show()
+        self._update_scan_progress()
+        if self._scan_watchdog is not None:
+            self._scan_watchdog.stop()
+        self._scan_watchdog = QTimer(self)
+        self._scan_watchdog.setSingleShot(True)
+        self._scan_watchdog.timeout.connect(self._scan_watchdog_fired)
+        self._scan_watchdog.start(SCAN_WATCHDOG_MS)
 
         def done_overview(data: dict) -> None:
             self.overview = data
             self._render_overview(data)
-            self._maybe_build_health()
+            self._scan_part_done("overview")
 
         def done_smart(disks: list[dict]) -> None:
             self.smart_disks = disks
-            self._maybe_build_health()
+            self._scan_part_done("smart")
 
         def done_crash(hist: dict) -> None:
             self.crash_hist = hist
-            self._maybe_build_health()
+            self._scan_part_done("events")
 
-        def fail(err: str) -> None:
-            self._scan_status.setText(f"Lỗi khi quét: {err}")
+        def fail(part: str):
+            def _fail(err: str) -> None:
+                self._scan_status.setText(f"Lỗi khi quét: {err}")
+                self._scan_part_done(part, err)
+            return _fail
 
         # 3 worker song song: overview, SMART, event log
-        self._w1 = run_async(self, collect_overview, done_overview, fail)
-        self._w2 = run_async(self, get_smart_summary, done_smart, fail)
-        self._w3 = run_async(self, get_crash_history, done_crash, fail)
+        self._w1 = run_async(self, collect_overview, done_overview, fail("overview"))
+        self._w2 = run_async(self, get_smart_summary, done_smart, fail("smart"))
+        self._w3 = run_async(self, get_crash_history, done_crash, fail("events"))
+
+    def _scan_part_done(self, part: str, err: str = "") -> None:
+        if part in self._scan_parts:
+            self._scan_parts[part] = "error" if err else "done"
+        if err:
+            self._scan_notes[part] = err
+        else:
+            self._scan_notes.pop(part, None)
+        self._update_scan_progress()
+        self._maybe_build_health()
+
+    def _update_scan_progress(self) -> None:
+        if not self._scan_parts:
+            return
+        total = len(self._scan_parts)
+        done = sum(1 for v in self._scan_parts.values() if v != "running")
+        self._health_progress.setMaximum(total)
+        self._health_progress.setValue(done)
+        running = [SCAN_PART_NAMES[k] for k, v in self._scan_parts.items() if v == "running"]
+        if running:
+            self._health_progress_detail.setText(f"Đang đọc: {', '.join(running)}...")
+        else:
+            self._health_progress_detail.setText("")
+
+    def _scan_watchdog_fired(self) -> None:
+        stuck = [k for k, v in self._scan_parts.items() if v == "running"]
+        if not stuck:
+            return
+        for k in stuck:
+            self._scan_parts[k] = "timeout"
+            self._scan_notes[k] = "quá lâu, đã bỏ qua"
+        self._update_scan_progress()
+        self._maybe_build_health()
 
     def _render_overview(self, ov: dict) -> None:
         self._scan_status.setText("Đã quét xong.")
+        self._scan_status.setStyleSheet("font-size:15px; font-weight:600; color:#16a34a;")
         while self._ov_grid.count():
             item = self._ov_grid.takeAt(0)
             if item.widget():
@@ -293,8 +350,22 @@ class MainWindow(QMainWindow):
         self._health_conclusion = QLabel("")
         self._health_conclusion.setWordWrap(True)
         self._health_conclusion.setStyleSheet("font-size:17px; font-weight:600;")
+        self._health_note = QLabel("")
+        self._health_note.setWordWrap(True)
+        self._health_note.setStyleSheet("font-size:14px; font-weight:600; color:#d97706;")
+        self._health_note.hide()
+        self._health_progress = QProgressBar()
+        self._health_progress.setRange(0, len(SCAN_PART_NAMES))
+        self._health_progress.setValue(0)
+        self._health_progress.setFixedWidth(420)
+        self._health_progress.setFormat("%v/%m phần")
+        self._health_progress_detail = QLabel("")
+        self._health_progress_detail.setStyleSheet("font-size:14px; color:#475569;")
         lay.addWidget(self._health_score)
         lay.addWidget(self._health_conclusion)
+        lay.addWidget(self._health_note)
+        lay.addWidget(self._health_progress)
+        lay.addWidget(self._health_progress_detail)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         inner = QWidget()
@@ -305,7 +376,17 @@ class MainWindow(QMainWindow):
         return page
 
     def _maybe_build_health(self) -> None:
-        if self.overview is None or not self.smart_disks or not self.crash_hist:
+        if any(v == "running" for v in self._scan_parts.values()):
+            return
+        if self._scan_watchdog is not None:
+            self._scan_watchdog.stop()
+        self._health_progress.hide()
+        self._health_progress_detail.hide()
+        if self.overview is None:
+            self._health_score.setText("Không đọc được sức khỏe")
+            self._health_score.setStyleSheet("font-size:42px; font-weight:800; color:#dc2626;")
+            why = "; ".join(f"{SCAN_PART_NAMES[k]}: {v}" for k, v in self._scan_notes.items())
+            self._health_conclusion.setText("Không quét được thông tin máy." + (f" ({why})" if why else ""))
             return
         try:
             self.health = build_health(self.overview, self.smart_disks, self.crash_hist)
@@ -313,6 +394,10 @@ class MainWindow(QMainWindow):
             self._health_score.setText("Không đọc được sức khỏe")
             self._health_conclusion.setText(f"Lỗi: {type(e).__name__}")
             return
+        if self._scan_notes:
+            detail = "; ".join(f"{SCAN_PART_NAMES.get(k, k)}: {v}" for k, v in self._scan_notes.items())
+            self._health_note.setText("Một số mục chưa đọc được đầy đủ -> " + detail)
+            self._health_note.show()
         score = self.health.get("diem", 0)
         color = "#16a34a" if score >= 80 else "#d97706" if score >= 55 else "#dc2626"
         self._health_score.setText(f"{score}/100")

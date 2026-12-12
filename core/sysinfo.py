@@ -235,8 +235,49 @@ def get_cpu_info() -> dict:
     return info
 
 
+_ACPI_TEMP: dict = {"checked": 0.0, "value": None, "disabled": False}
+
+
+def _acpi_cpu_temp(seconds: float = 2.5) -> float | None:
+    """Nhiệt độ qua ACPI WMI. Truy vấn này có thể TREO rất lâu khi chạy bằng quyền
+    Admin (Windows đánh giá từng thermal zone), nên chạy trong thread riêng và bỏ
+    qua nếu quá hạn. Kết quả được cache 60 giây (kể cả rỗng) để không treo lặp lại
+    (vd lúc benchmark gọi mỗi giây) và tắt hẳn nếu đã xác định bị treo."""
+    import threading
+    import time as _time
+
+    st = _ACPI_TEMP
+    if st["disabled"]:
+        return None
+    if st["checked"] and _time.time() - st["checked"] < 60:
+        return st["value"]
+    box: dict = {}
+
+    def runner() -> None:
+        try:
+            vals = []
+            for z in _wmi().MSAcpi_ThermalZoneTemperature():
+                try:
+                    vals.append((int(z.CurrentTemperature) / 10.0) - 273.15)
+                except Exception:
+                    continue
+            box["v"] = max(vals) if vals else None
+        except Exception:
+            box["v"] = None
+
+    t = threading.Thread(target=runner, daemon=True)
+    t.start()
+    t.join(seconds)
+    st["checked"] = _time.time()
+    if "v" not in box:  # quá hạn -> ACPI treo: tắt hẳn cho phiên này
+        st["disabled"] = True
+        return None
+    st["value"] = box["v"]
+    return box["v"]
+
+
 def read_cpu_temp() -> str:
-    """Nhiệt độ CPU: thử WMI thermal zone (thường cần admin), fallback psutil sensors."""
+    """Nhiệt độ CPU: WMI thermal zone có timeout (thường cần admin), fallback psutil sensors."""
     try:
         import psutil
 
@@ -249,19 +290,11 @@ def read_cpu_temp() -> str:
                         return f"{cur:.0f}°C"
     except Exception:
         pass
-    try:
-        c = _wmi()
-        zones = c.MSAcpi_ThermalZoneTemperature()
-        vals = []
-        for z in zones:
-            try:
-                vals.append((int(z.CurrentTemperature) / 10.0) - 273.15)
-            except Exception:
-                continue
-        if vals:
-            return f"{max(vals):.0f}°C"
-    except Exception:
-        pass
+    t = _acpi_cpu_temp()
+    if t is not None:
+        return f"{t:.0f}°C"
+    if _ACPI_TEMP["disabled"]:
+        return f"{UNKNOWN} (cảm biến ACPI không phản hồi kịp)"
     return f"{UNKNOWN} (cần quyền Admin hoặc phần cứng không hỗ trợ)"
 
 

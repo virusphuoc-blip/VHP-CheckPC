@@ -44,11 +44,12 @@ def get_smart_summary() -> list[dict]:
     disks: list[dict] = []
     script = r"""
 $out = @()
+$fail = @()
+try { $fail = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus -ErrorAction Stop) } catch {}
 foreach ($d in Get-PhysicalDisk) {
   $rel = $null
   try { $rel = $d | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
-  $wmi = $null
-  try { $wmi = Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus -ErrorAction Stop | Where-Object { $_.InstanceName -like "*$($d.DeviceId)*" } | Select-Object -First 1 } catch {}
+  $wmi = $fail | Where-Object { $_.InstanceName -like "*$($d.DeviceId)*" } | Select-Object -First 1
   $out += [PSCustomObject]@{
     FriendlyName    = $d.FriendlyName
     MediaType       = "$($d.MediaType)"
