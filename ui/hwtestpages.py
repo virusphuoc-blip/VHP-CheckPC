@@ -367,25 +367,28 @@ class UsbTestPage(QWidget):
         lay.addWidget(self._count)
         self._seen: set[str] = set()
         self._devices: list[dict] = []
-        try:
-            from core.sysinfo import _wmi
-
-            self._wmi = _wmi()
-        except Exception:
-            self._wmi = None
-        self._scan()
+        self._scan_busy = False
+        self._worker = None
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._scan)
-        self._timer.start(2000)
+        self._timer.start(2500)
         self._result = ResultButtons(self)
         self._result.chosen.connect(lambda t: self.result.emit(t))
         lay.addWidget(self._result)
+        QTimer.singleShot(400, self._scan)  # lần quét đầu, không chặn khởi động
 
     def _scan(self) -> None:
-        if self._wmi is None:
+        # WMI chạy trong thread riêng - giao diện không bị đơ
+        if self._scan_busy:
             return
-        try:
-            for d in self._wmi.Win32_PnPEntity():
+        self._scan_busy = True
+        from ui.widgets import run_async
+
+        def job() -> list[tuple[str, str]]:
+            from core.sysinfo import _wmi
+
+            found = []
+            for d in _wmi().Win32_PnPEntity():
                 cls = (getattr(d, "PNPClass", "") or "")
                 name = (getattr(d, "Name", "") or "").strip()
                 dev_id = (getattr(d, "DeviceID", "") or "").strip()
@@ -393,17 +396,35 @@ class UsbTestPage(QWidget):
                     continue
                 if "ROOT" in dev_id.upper() or "HUB" in name.upper():
                     continue
-                if not name or dev_id in self._seen:
+                if name:
+                    found.append((name, dev_id))
+            return found
+
+        def done(items: list[tuple[str, str]]) -> None:
+            self._scan_busy = False
+            for name, dev_id in items:
+                if dev_id in self._seen:
                     continue
                 self._seen.add(dev_id)
                 self._devices.append({"ten": name, "id": dev_id})
                 self._list.addItem(f"✓ {name}")
                 self._count.setText(f"{len(self._devices)} thiết bị USB mới được phát hiện.")
-        except Exception:
-            pass
+
+        def fail(err: str) -> None:
+            self._scan_busy = False
+
+        self._worker = run_async(self, job, done, fail)
 
     def summary(self) -> str:
         return f"{len(self._devices)} thiết bị USB phát hiện: " + "; ".join(d["ten"] for d in self._devices[:6])
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        self._timer.start(2500)
+        super().showEvent(e)
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._timer.stop()  # ẩn tab -> không quét nữa, đỡ tốn máy
+        super().hideEvent(e)
 
     def cleanup(self) -> None:
         self._timer.stop()
@@ -502,42 +523,63 @@ class PortsTestPage(QWidget):
         wrap = QWidget()
         wrap.setLayout(self._grid)
         lay.addWidget(wrap, 1)
-        self._scan()
+        self._scan_busy = False
         self._result = ResultButtons(self)
         self._result.chosen.connect(lambda t: self.result.emit(t))
         lay.addWidget(self._result)
+        QTimer.singleShot(600, self._scan)  # quét sau khi cửa sổ mở, chạy nền
 
     def _scan(self) -> None:
-        while self._grid.count():
-            item = self._grid.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        rows = []
+        if self._scan_busy:
+            return
+        self._scan_busy = True
+        self._btn.setEnabled(False)
+        self._btn.setText("Đang quét...")
+        from ui.widgets import run_async
 
         def ps(cmd: str) -> str:
             try:
                 r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd],
-                                   capture_output=True, text=True, timeout=15,
+                                   capture_output=True, text=True, timeout=20,
                                    creationflags=_no_window(), errors="replace")
                 return (r.stdout or "").strip()
             except Exception:
                 return ""
 
-        kvm = ps("Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name")
-        rows.append(("Card hiển thị", kvm.replace("\r\n", ", ") or "Không đọc được"))
-        mons = ps("Get-CimInstance Win32_DesktopMonitor | Select-Object -ExpandProperty Name")
-        rows.append(("Màn hình", mons.replace("\r\n", ", ") or "Không đọc được"))
-        net = ps("Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Select-Object Name, LinkSpeed | Format-Table -HideTableHeaders")
-        rows.append(("Cổng mạng (LAN)", " ".join(net.split()) or "Không đọc được"))
-        conn = ps("Get-PnpDevice -Class Monitor -ErrorAction SilentlyContinue | Where-Object {$_.Status -eq 'OK'} | Select-Object -ExpandProperty FriendlyName")
-        rows.append(("Cổng hình ảnh đang cắm", conn.replace("\r\n", ", ") or "Chưa cắm thiết bị"))
-        for i, (k, v) in enumerate(rows):
-            kl = QLabel(f"<b>{k}:</b>")
-            vl = QLabel(str(v))
-            vl.setWordWrap(True)
-            self._grid.addWidget(kl, i, 0, Qt.AlignmentFlag.AlignTop)
-            self._grid.addWidget(vl, i, 1)
-        self._grid.setColumnStretch(1, 1)
+        def job() -> list[tuple[str, str]]:
+            rows = []
+            kvm = ps("Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name")
+            rows.append(("Card hiển thị", kvm.replace("\r\n", ", ") or "Không đọc được"))
+            mons = ps("Get-CimInstance Win32_DesktopMonitor | Select-Object -ExpandProperty Name")
+            rows.append(("Màn hình", mons.replace("\r\n", ", ") or "Không đọc được"))
+            net = ps("Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Select-Object Name, LinkSpeed | Format-Table -HideTableHeaders")
+            rows.append(("Cổng mạng (LAN)", " ".join(net.split()) or "Không đọc được"))
+            conn = ps("Get-PnpDevice -Class Monitor -ErrorAction SilentlyContinue | Where-Object {$_.Status -eq 'OK'} | Select-Object -ExpandProperty FriendlyName")
+            rows.append(("Cổng hình ảnh đang cắm", conn.replace("\r\n", ", ") or "Chưa cắm thiết bị"))
+            return rows
+
+        def done(rows: list[tuple[str, str]]) -> None:
+            self._scan_busy = False
+            self._btn.setEnabled(True)
+            self._btn.setText("Quét lại cổng")
+            while self._grid.count():
+                item = self._grid.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            for i, (k, v) in enumerate(rows):
+                kl = QLabel(f"<b>{k}:</b>")
+                vl = QLabel(str(v))
+                vl.setWordWrap(True)
+                self._grid.addWidget(kl, i, 0, Qt.AlignmentFlag.AlignTop)
+                self._grid.addWidget(vl, i, 1)
+            self._grid.setColumnStretch(1, 1)
+
+        def fail(err: str) -> None:
+            self._scan_busy = False
+            self._btn.setEnabled(True)
+            self._btn.setText("Quét lại cổng")
+
+        run_async(self, job, done, fail)
 
 
 # ------------------------------------------------------------------ sạc + pin

@@ -48,9 +48,20 @@ def _run(cmd: list[str] | str, timeout: int = 20) -> str:
 
 
 def _wmi() -> Any:
+    """Kết nối WMI dùng chung mỗi thread (tạo mới rất tốn ~0.4s/lần)."""
+    import threading
+
     import wmi  # noqa: F401  (import trễ để app không chết nếu thiếu pywin32)
 
-    return wmi.WMI()
+    tl = getattr(_wmi, "_tl", None)
+    if tl is None:
+        tl = threading.local()
+        _wmi._tl = tl  # type: ignore[attr-defined]
+    conn = getattr(tl, "conn", None)
+    if conn is None:
+        conn = wmi.WMI()
+        tl.conn = conn
+    return conn
 
 
 def bytes_to_human(n: float | None) -> str:
@@ -604,12 +615,13 @@ def get_network_info() -> dict:
 PERIPHERAL_LABELS = ["USB", "Bluetooth", "Camera", "Micro", "Loa/Tai nghe", "Máy in"]
 
 
-def get_peripherals() -> dict:
+def get_peripherals(entities: list | None = None) -> dict:
     result: dict = {k: [] for k in PERIPHERAL_LABELS}
     try:
         c = _wmi()
-        # Query 1 lần duy nhất cả bảng PnPEntity rồi lọc trong Python (nhanh + chắc chắn)
-        entities = c.Win32_PnPEntity()
+        # Nhận sẵn danh sách PnPEntity đã query (tránh query lại - mỗi lần ~3s)
+        if entities is None:
+            entities = c.Win32_PnPEntity()
         for e in entities:
             name = (getattr(e, "Name", "") or "").strip()
             if not name:
@@ -650,12 +662,14 @@ def _append_unique(lst: list, item: str) -> None:
         lst.append(item)
 
 
-def get_problem_devices() -> list[dict]:
+def get_problem_devices(entities: list | None = None) -> list[dict]:
     """Thiết bị Device Manager đang lỗi / thiếu driver (dấu chấm than vàng)."""
     problems: list[dict] = []
     try:
         c = _wmi()
-        for dev in c.Win32_PnPEntity():
+        if entities is None:
+            entities = c.Win32_PnPEntity()
+        for dev in entities:
             code = getattr(dev, "ConfigManagerErrorCode", 0)
             if code and int(code) not in (0,):
                 problems.append(
@@ -727,8 +741,6 @@ def get_estimated_age() -> dict:
     except Exception:
         pass
     try:
-        for d in get_disk_info():
-            pass
         c = _wmi()
         for d in c.Win32_DiskDrive() or []:
             pw = int(getattr(d, "PowerOnHours", 0) or 0)
@@ -749,6 +761,12 @@ def get_estimated_age() -> dict:
 
 def collect_overview() -> dict:
     """Gói toàn bộ thông tin tổng quan (chạy trong thread)."""
+    # Query PnPEntity đúng 1 lần (~3s) rồi chia sẻ cho ngoại vi + driver lỗi
+    entities: list = []
+    try:
+        entities = _wmi().Win32_PnPEntity()
+    except Exception:
+        entities = []
     result = {
         "may": get_machine_info(),
         "windows": get_windows_info(),
@@ -759,8 +777,8 @@ def collect_overview() -> dict:
         "man_hinh": get_monitor_info(),
         "pin": get_battery_info(),
         "mang": get_network_info(),
-        "ngoai_vi": get_peripherals(),
-        "driver_loi": get_problem_devices(),
+        "ngoai_vi": get_peripherals(entities),
+        "driver_loi": get_problem_devices(entities),
         "tuoi_may": get_estimated_age(),
     }
     return result

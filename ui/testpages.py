@@ -54,15 +54,25 @@ COLOR_SEQ = [
 
 
 class ScreenTestPage(QWidget):
-    """Test màn hình: bấm vào màn hình hoặc phím Space để chuyển màu."""
+    """Test màn hình: chế độ toàn màn hình (che cả taskbar) để soi điểm chết, hoặc xem nhúng."""
 
     finished = pyqtSignal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._idx = 0
+        self._fs: _FullscreenColorWindow | None = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        top = QHBoxLayout()
+        top.setContentsMargins(18, 10, 18, 0)
+        self._fs_btn = QPushButton("Bật test TOÀN MÀN HÌNH")
+        self._fs_btn.clicked.connect(self._start_fullscreen)
+        top.addWidget(self._fs_btn)
+        self._top_hint = QLabel("Toàn màn hình che cả taskbar - cách duy nhất để thấy hết điểm chết / hở sáng ở mép màn hình.")
+        self._top_hint.setStyleSheet("color:#64748b; font-size:13.5px;")
+        top.addWidget(self._top_hint, 1)
+        lay.addLayout(top)
         self._canvas = _ColorCanvas(self)
         self._canvas.set_idx(0)
         self._canvas.color_changed.connect(self._on_color)
@@ -71,12 +81,22 @@ class ScreenTestPage(QWidget):
         self._info.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._info.setStyleSheet("font-size:18px; font-weight:700; padding:8px;")
         lay.addWidget(self._info)
-        title = QLabel("Test màn hình: bấm vào màn hình hoặc phím Space để chuyển màu, Backspace để lùi, Esc để thoát.")
+        title = QLabel("Bấm vào màn hình hoặc phím Space để chuyển màu, Backspace để lùi, Esc để thoát. Khuyên dùng nút TOÀN MÀN HÌNH phía trên.")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("color:#64748b; font-size:14px; padding-bottom:8px;")
         lay.addWidget(title)
         self._refresh_info()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def _start_fullscreen(self) -> None:
+        self._fs = _FullscreenColorWindow(self._idx)
+        self._fs.closed.connect(self._on_fs_closed)
+        self._fs.start()
+
+    def _on_fs_closed(self, last_idx: int) -> None:
+        self._canvas.set_idx(last_idx)
+        self._on_color(last_idx)
+        self._fs = None
 
     def _refresh_info(self) -> None:
         name, _ = COLOR_SEQ[self._idx]
@@ -105,6 +125,61 @@ class ScreenTestPage(QWidget):
         if e.button() == Qt.MouseButton.LeftButton:
             self.next_color()
         super().mousePressEvent(e)
+
+
+class _FullscreenColorWindow(QWidget):
+    """Cửa sổ full màn hình không viền, che cả taskbar, để soi điểm chết."""
+
+    closed = pyqtSignal(int)
+
+    def __init__(self, start_idx: int = 0) -> None:
+        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+        self._idx = max(0, min(start_idx, len(COLOR_SEQ) - 1))
+        self.setCursor(Qt.CursorShape.BlankCursor)  # ẩn con trỏ để không che điểm chết
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setStyleSheet("background:black;")
+
+    def start(self) -> None:
+        self.showFullScreen()
+        self.raise_()
+        self.activateWindow()
+        self.setFocus()
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        name, hexcolor = COLOR_SEQ[self._idx]
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(hexcolor))
+        is_light = hexcolor in ("#ffffff", "#ffff00", "#00ff00", "#808080")
+        p.setPen(QColor("#111111" if is_light else "#ffffff"))
+        font = p.font()
+        font.setPointSize(10)
+        p.setFont(font)
+        p.drawText(14, 24, f"{name} ({self._idx + 1}/{len(COLOR_SEQ)}) - click/Space: tiếp, Backspace: lùi, Esc: thoát")
+        p.end()
+
+    def keyPressEvent(self, e: QKeyEvent) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.close()
+        elif e.key() in (Qt.Key.Key_Space, Qt.Key.Key_Right):
+            self._idx = (self._idx + 1) % len(COLOR_SEQ)
+            self.update()
+        elif e.key() == Qt.Key.Key_Left or e.key() == Qt.Key.Key_Backspace:
+            self._idx = (self._idx - 1) % len(COLOR_SEQ)
+            self.update()
+        else:
+            super().keyPressEvent(e)
+
+    def mousePressEvent(self, e: QMouseEvent) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._idx = (self._idx + 1) % len(COLOR_SEQ)
+            self.update()
+        elif e.button() == Qt.MouseButton.RightButton:
+            self._idx = (self._idx - 1) % len(COLOR_SEQ)
+            self.update()
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        self.closed.emit(self._idx)
+        super().closeEvent(e)
 
 
 class _ColorCanvas(QWidget):
@@ -179,13 +254,15 @@ class KeyboardTestPage(QWidget):
     """Bàn phím ảo: bấm phím vật lý nào, phím ảo sáng phím đó."""
 
     result = pyqtSignal(str)
+    # QSS áp 1 lần cho cả trang; đổi trạng thái chỉ cần set property + repolish (nhanh hơn setStyleSheet nhiều)
+    TESTED_QSS = 'QPushButton[tested="true"] { background:#16a34a; color:white; font-weight:700; }'
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 14, 18, 14)
         lay.addWidget(SectionTitle("Test bàn phím"))
-        lay.addWidget(Hint("Bấm lần lượt từng phím trên bàn phím laptop/PC của bạn. Phím ảo sẽ sáng xanh. Đếm phím còn tối = phím bị liệt. Bấm vào trang này trước để lấy focus."))
+        lay.addWidget(Hint("Bấm lần lượt từng phím trên bàn phím laptop/PC của bạn. Phím ảo sẽ sáng xanh. Đếm phím còn tối = phím bị liệt. Bấm vào trang này trước để lấy focus. Lưu ý: phím Fn và phím Windows có thể không nhận được do hệ điều hành/bàn phím chặn."))
         self._keys: dict[str, QPushButton] = {}
         self._pressed: set[str] = set()
         for row_names in KEY_ROWS:
@@ -217,10 +294,12 @@ class KeyboardTestPage(QWidget):
 
     def _mark(self, label: str) -> None:
         btn = self._keys.get(label)
-        if btn is None:
+        if btn is None or label in self._pressed:
             return
         self._pressed.add(label)
-        btn.setStyleSheet("background:#16a34a; color:white; font-weight:700;")
+        btn.setProperty("tested", True)
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)
         self._refresh_status()
 
     def _refresh_status(self) -> None:
@@ -229,6 +308,23 @@ class KeyboardTestPage(QWidget):
         self._status.setText(f"Đã bấm đúng {done}/{total} phím. Còn {total - done} phím chưa sáng.")
         if done >= total:
             self._status.setText(f"Đã bấm đủ {total}/{total} phím. Bàn phím hoạt động tốt!")
+
+    def event(self, e) -> bool:  # noqa: N802
+        # Tab bị Qt dùng để chuyển focus trước khi tới keyPressEvent -> phải chặn ở đây
+        from PyQt6.QtCore import QEvent
+
+        if e.type() == QEvent.Type.KeyPress:
+            if e.key() == Qt.Key.Key_Tab and not (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+                self._mark("Tab")
+                return True  # nuốt phím, không chuyển focus
+            if e.key() == Qt.Key.Key_Backtab:  # Shift+Tab
+                self._mark("Tab")
+                return True
+            if e.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Return, Qt.Key.Key_Escape):
+                name = {Qt.Key.Key_Backspace: "Backspace", Qt.Key.Key_Return: "Enter", Qt.Key.Key_Escape: "Esc"}[e.key()]
+                self._mark(name)
+                return True
+        return super().event(e)
 
     def keyPressEvent(self, e: QKeyEvent) -> None:  # noqa: N802
         code = e.key()
@@ -241,7 +337,9 @@ class KeyboardTestPage(QWidget):
     def reset(self) -> None:
         self._pressed.clear()
         for b in self._keys.values():
-            b.setStyleSheet("")
+            b.setProperty("tested", False)
+            b.style().unpolish(b)
+            b.style().polish(b)
         self._result.reset()
         self._refresh_status()
 
