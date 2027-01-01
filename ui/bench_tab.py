@@ -117,16 +117,19 @@ class BenchTab(QWidget):
         c2 = card2.layout()
         c2.addWidget(QLabel("<b>Các bài benchmark khác</b>"))
         row2 = QHBoxLayout()
-        self._ram_btn = QPushButton("RAM test")
-        self._ram_btn.clicked.connect(self._run_ram)
+        self._ram_btn = QPushButton("Test RAM nâng cao")
+        self._ram_btn.clicked.connect(self._open_ram_dialog)
         self._disk_btn = QPushButton("Ổ cứng benchmark")
         self._disk_btn.clicked.connect(self._run_disk)
-        self._gpu_btn = QPushButton("GPU (2D FPS)")
-        self._gpu_btn.clicked.connect(self._run_gpu)
+        self._gpu_btn = QPushButton("GPU Stress & Benchmark")
+        self._gpu_btn.clicked.connect(self._open_gpu_studio)
         self._net_btn = QPushButton("Mạng (ping + tốc độ)")
         self._net_btn.setObjectName("secondary")
         self._net_btn.clicked.connect(self._run_net)
-        for b in (self._ram_btn, self._disk_btn, self._gpu_btn, self._net_btn):
+        self._driver_btn = QPushButton("Sao lưu driver")
+        self._driver_btn.setObjectName("secondary")
+        self._driver_btn.clicked.connect(self._open_driver_dialog)
+        for b in (self._ram_btn, self._disk_btn, self._gpu_btn, self._net_btn, self._driver_btn):
             row2.addWidget(b)
         row2.addStretch(1)
         c2.addLayout(row2)
@@ -143,7 +146,7 @@ class BenchTab(QWidget):
 
     def _busy(self, on: bool) -> None:
         self._running = on
-        for b in (self._cpu_btn, self._ram_btn, self._disk_btn, self._gpu_btn, self._net_btn):
+        for b in (self._cpu_btn, self._ram_btn, self._disk_btn, self._gpu_btn, self._net_btn, self._driver_btn):
             b.setEnabled(not on)
         self._stop_btn.setEnabled(on)
 
@@ -191,18 +194,17 @@ class BenchTab(QWidget):
         run_async(self, job, done, fail)
 
     # ---------- RAM
-    def _run_ram(self) -> None:
+    def _open_ram_dialog(self) -> None:
         if self._running:
             return
-        self._stop.clear()
-        self._busy(True)
-        self._other_status.setText("Đang test RAM (ghi/đọc 256 MB)...")
-        run_async(
-            self,
-            lambda: B.ram_test(256, self._stop),
-            lambda res: (self._busy(False), self._other_status.setText(res["ket_luan"]), self._record("RAM test", res)),
-            lambda err: (self._busy(False), self._other_status.setText(f"Lỗi: {err}")),
-        )
+        from ui.ram_test_dialog import RamTestDialog
+
+        dlg = RamTestDialog(self)
+        dlg.exec()
+        if dlg.final_result:
+            res = dlg.final_result
+            self._other_status.setText(res.get("ket_luan", ""))
+            self._record("RAM nâng cao", res)
 
     # ---------- disk
     def _run_disk(self) -> None:
@@ -219,17 +221,18 @@ class BenchTab(QWidget):
         )
 
     # ---------- GPU
-    def _run_gpu(self) -> None:
+    def _open_gpu_studio(self) -> None:
         if self._running:
             return
-        self._busy(True)
-        self._other_status.setText("Đang đo FPS vẽ 2D...")
-        run_async(
-            self,
-            lambda: B.gpu_2d_fps(),
-            lambda res: (self._busy(False), self._other_status.setText(res["ket_luan"]), self._record("GPU 2D FPS", res)),
-            lambda err: (self._busy(False), self._other_status.setText(f"Lỗi: {err}")),
-        )
+        from ui.gpu_test_dialog import GpuTestDialog
+
+        dlg = GpuTestDialog(self)
+        dlg.exec()
+        if dlg.final_result:
+            res = dlg.final_result
+            res.setdefault("ket_luan", res.get("summary", ""))
+            self._other_status.setText(res["ket_luan"])
+            self._record("GPU Stress / Benchmark", res)
 
     # ---------- network
     def _run_net(self) -> None:
@@ -246,3 +249,12 @@ class BenchTab(QWidget):
             lambda res: (self._busy(False), self._other_status.setText(res["ket_luan"]), self._record("Mạng", res)),
             lambda err: (self._busy(False), self._other_status.setText(f"Lỗi: {err}")),
         )
+
+    # ---------- driver backup
+    def _open_driver_dialog(self) -> None:
+        if self._running:
+            return
+        from ui.driver_dialog import DriverDialog
+
+        dlg = DriverDialog(self)
+        dlg.exec()

@@ -8,8 +8,8 @@ import os
 import sys
 from typing import Any
 
-APP_VERSION = "1.0.0"
-FOOTER = "Phiên bản 1.0.0/12/26 — lienhe@vhphuoc.io.vn"
+APP_VERSION = "1.3"
+FOOTER = f"Phiên bản {APP_VERSION}/01/27 — lienhe@vhphuoc.io.vn"
 
 MUC_COLORS = {
     "tot": ("#16a34a", "Tốt", "#dcfce7"),
@@ -231,7 +231,7 @@ def build_html(overview: dict, health: dict, smart: list[dict], crash: dict,
 <tr><th>Ổ</th><th>Loại</th><th>Sức khỏe</th><th>Nhiệt độ</th><th>Giờ chạy</th><th>Số lần bật/tắt</th><th>Lỗi đọc/ghi</th><th>SMART</th></tr>
 {''.join(smart_rows) or '<tr><td colspan="8">Không đọc được SMART.</td></tr>'}
 </table>
-<p class="muted">Giá trị "NEED_ADMIN" nghĩa là chỉ đọc được khi chạy phần mềm bằng quyền Admin.</p>
+<p class="muted">Giá trị "Cần quyền Admin" nghĩa là chỉ đọc được khi chạy phần mềm bằng quyền Admin; "Không đọc được" là phần cứng không cung cấp thông số đó.</p>
 <h3>Lịch sử lỗi 30 ngày</h3>
 {_kv_table([("Màn hình xanh (BSOD)", crash.get("bsod_30_ngay")), ("Tắt đột ngột", crash.get("tat_dot_ngot_30_ngay")), ("Lỗi ổ cứng trong log", crash.get("loi_o_cung_30_ngay"))])}
 </div>

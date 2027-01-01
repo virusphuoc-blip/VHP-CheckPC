@@ -255,8 +255,13 @@ def _acpi_cpu_temp(seconds: float = 2.5) -> float | None:
 
     def runner() -> None:
         try:
+            # Lớp MSAcpi_ThermalZoneTemperature nằm ở namespace root\WMI,
+            # KHÔNG phải root\cimv2 như kết nối WMI dùng chung (_wmi()).
+            import wmi as _wmi_mod
+
+            ns = _wmi_mod.WMI(namespace="root\\WMI")
             vals = []
-            for z in _wmi().MSAcpi_ThermalZoneTemperature():
+            for z in ns.MSAcpi_ThermalZoneTemperature():
                 try:
                     vals.append((int(z.CurrentTemperature) / 10.0) - 273.15)
                 except Exception:
@@ -277,7 +282,16 @@ def _acpi_cpu_temp(seconds: float = 2.5) -> float | None:
 
 
 def read_cpu_temp() -> str:
-    """Nhiệt độ CPU: WMI thermal zone có timeout (thường cần admin), fallback psutil sensors."""
+    """Nhiệt độ CPU theo thứ tự: driver cảm biến DTS (LibreHardwareMonitor, cần
+    Admin, giống HWiNFO) -> psutil sensors (Linux) -> ACPI WMI (dự phòng)."""
+    try:
+        from core.cputemp import read_cpu_temp as _dts_temp
+
+        t = _dts_temp()
+        if t is not None:
+            return f"{t:.0f}°C"
+    except Exception:
+        pass
     try:
         import psutil
 

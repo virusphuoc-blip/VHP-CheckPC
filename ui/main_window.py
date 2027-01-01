@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
 
 from core.events import get_crash_history
 from core.health import build_health
-from core.report import build_short_summary, save_reports
+from core.report import FOOTER, build_short_summary, save_reports
 from core.smart import get_smart_summary, is_admin
 from core.sysinfo import collect_overview
 from ui.bench_tab import BenchTab
@@ -36,7 +36,6 @@ from ui.testpages import KeyboardTestPage, MouseTestPage, ScreenTestPage
 from ui.widgets import Badge, Card, KeyValue, MutedLabel, SectionTitle, run_async
 
 APP_TITLE = "VHP CheckPC — Kiểm tra máy tính cũ"
-FOOTER = "Phiên bản 1.0.0/12/26 — lienhe@vhphuoc.io.vn"
 
 TEST_SEQUENCE_QUICK = ["screen", "keyboard", "mouse", "audio", "usb"]
 TEST_SEQUENCE_FULL = ["screen", "keyboard", "mouse", "audio", "usb", "camera", "network", "charging", "ports"]
@@ -105,7 +104,7 @@ class MainWindow(QMainWindow):
         if not is_admin():
             self.admin_btn = QPushButton("Chạy lại với quyền Admin")
             self.admin_btn.setObjectName("secondary")
-            self.admin_btn.setToolTip("Cần Admin để đọc SMART sâu (bad sector, giờ chạy) và nhiệt độ CPU")
+            self.admin_btn.setToolTip("Cần Admin để đọc SMART sâu (bad sector, giờ chạy), nhiệt độ CPU, sao lưu/khôi phục driver")
             self.admin_btn.clicked.connect(self._relaunch_admin)
             header.addWidget(self.admin_btn)
         root.addLayout(header)
@@ -195,6 +194,7 @@ class MainWindow(QMainWindow):
 
     def scan(self) -> None:
         self._scan_status.setText("Đang quét thông tin máy... (thường dưới 10 giây)")
+        self._rescan_btn.setEnabled(False)
         self._scan_parts = {k: "running" for k in SCAN_PART_NAMES}
         self._scan_notes = {}
         self._health_note.hide()
@@ -361,11 +361,16 @@ class MainWindow(QMainWindow):
         self._health_progress.setFormat("%v/%m phần")
         self._health_progress_detail = QLabel("")
         self._health_progress_detail.setStyleSheet("font-size:14px; color:#475569;")
+        self._rescan_btn = QPushButton("Quét lại thông tin máy")
+        self._rescan_btn.setObjectName("secondary")
+        self._rescan_btn.setToolTip("Đọc lại cấu hình, SMART ổ cứng và lịch sử lỗi nếu lần quét trước bị thiếu")
+        self._rescan_btn.clicked.connect(self.scan)
         lay.addWidget(self._health_score)
         lay.addWidget(self._health_conclusion)
         lay.addWidget(self._health_note)
         lay.addWidget(self._health_progress)
         lay.addWidget(self._health_progress_detail)
+        lay.addWidget(self._rescan_btn)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         inner = QWidget()
@@ -380,6 +385,7 @@ class MainWindow(QMainWindow):
             return
         if self._scan_watchdog is not None:
             self._scan_watchdog.stop()
+        self._rescan_btn.setEnabled(True)
         self._health_progress.hide()
         self._health_progress_detail.hide()
         if self.overview is None:

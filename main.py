@@ -54,6 +54,13 @@ def _run_selftest() -> int:
     note(f"SMART đọc được {len(win.smart_disks)} ổ", len(win.smart_disks) > 0)
     note(f"Event log đọc được: {win.crash_hist}", bool(win.crash_hist))
     note(f"Điểm sức khỏe: {win.health.get('diem') if win.health else None}/100", win.health is not None)
+    try:  # thông tin chẩn đoán: nguồn nhiệt độ CPU đang dùng (driver DTS hay ACPI)
+        from core import cputemp
+        from core.sysinfo import read_cpu_temp
+
+        log.append(f"INFO Nhiệt độ CPU: {read_cpu_temp()} (driver cảm biến: {cputemp.last_reason() or 'ok'})")
+    except Exception as e:
+        log.append(f"INFO Nhiệt độ CPU lỗi: {type(e).__name__}: {e}")
     # test các trang UI đều dựng được
     for idx in range(5):
         win._go(idx)

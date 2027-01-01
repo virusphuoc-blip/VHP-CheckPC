@@ -1,0 +1,19 @@
+LibreHardwareMonitor
+====================
+
+Các file .NET trong thư mục này là LibreHardwareMonitorLib 0.9.6 (bản win-x64,
+net472) cùng các phụ thuộc của nó, dùng để đọc cảm biến nhiệt độ CPU qua MSR
+(giống HWiNFO / Core Temp / HWMonitor).
+
+- Nguồn: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+- Giấy phép: Mozilla Public License 2.0 (MPL-2.0) - https://mozilla.org/MPL/2.0/
+- Driver hạt nhân PawnIO được nhúng trong LibreHardwareMonitorLib.dll và chỉ nạp
+  khi chạy bằng quyền Admin.
+
+Các file:
+- LibreHardwareMonitorLib.dll (runtimes/win-x64/lib/net472, NuGet 0.9.6)
+- System.Management.dll (NuGet System.Management 9.0.0, netstandard2.0)
+- System.Memory.dll (NuGet System.Memory 4.6.3, net462)
+- System.Buffers.dll (NuGet System.Buffers 4.5.1, net461)
+- System.Numerics.Vectors.dll (NuGet System.Numerics.Vectors 4.5.0, net46)
+- System.Runtime.CompilerServices.Unsafe.dll (NuGet 6.0.0, net461)

@@ -1,4 +1,4 @@
-﻿"""Stress test + benchmark: CPU, RAM, ổ cứng, GPU (2D), mạng.
+﻿"""Stress test + benchmark: CPU, RAM, ổ cứng, mạng (GPU nằm ở core.gpu_bench).
 
 Mọi hàm nặng đều nhận callback để UI cập nhật realtime và stop flag để dừng khẩn cấp.
 """
@@ -281,30 +281,3 @@ def network_test(on_line: Callable[[str], None] | None = None) -> dict:
         out["muc"] = "tot" if (ping or 999) < 150 and (speed or 0) > 5 else "canh_bao"
         out["ket_luan"] = ", ".join(parts) + "."
     return out
-
-
-# ---------------------------------------------------------------- GPU (2D FPS)
-def gpu_2d_fps(width: int = 640, height: int = 360, seconds: float = 3.0) -> dict:
-    """Benchmark vẽ 2D bằng QPainter: đo FPS thực tế trên card đang xuất hình."""
-    from PyQt6.QtCore import QPointF
-    from PyQt6.QtGui import QColor, QImage, QPainter, QPen
-
-    img = QImage(width, height, QImage.Format.Format_ARGB32)
-    frames = 0
-    t0 = time.time()
-    shapes: list[tuple[float, float, float, int]] = []
-    rnd = random.Random(42)
-    for i in range(300):
-        shapes.append((rnd.uniform(0, width), rnd.uniform(0, height), rnd.uniform(5, 40), rnd.randrange(6)))
-    while time.time() - t0 < seconds:
-        p = QPainter(img)
-        p.fillRect(0, 0, width, height, QColor(10, 10, 20))
-        for x, y, r, c in shapes:
-            p.setPen(QPen(QColor((c * 40) % 255, 120, 200), 2))
-            p.drawEllipse(QPointF(x, y), r, r)
-        p.end()
-        frames += 1
-    fps = frames / max(time.time() - t0, 1e-6)
-    muc = "tot" if fps > 100 else "canh_bao" if fps > 30 else "xau"
-    return {"fps": round(fps), "muc": muc, "ket_luan": f"{fps:.0f} FPS vẽ 2D {width}x{height}. " + (
-        "Card xử lý nhẹ nhàng." if fps > 100 else "Hơi chậm cho nhu cầu đồ họa." if fps > 30 else "Rất chậm, kiểm tra driver/card.")}
